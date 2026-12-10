@@ -1,5 +1,5 @@
 import { Simulator } from '../../../physics/src/engine/simulator';
-import { generateDeterministicBodies } from '../../../physics/src/benchmark/benchmark';
+import { generateDeterministicBodies, SCENARIO_DEFAULTS, getScenarioDefaults } from '../../../physics/src/benchmark/benchmark';
 import { BarnesHutContext } from '../../../physics/src/forces/bhForce';
 import { velocityVerlet } from '../../../physics/src/integrators/verlet';
 import { rk4 } from '../../../physics/src/integrators/rk4';
@@ -12,8 +12,8 @@ const BODY_COUNT = 5000;
 let currentSeed = 42;
 // Config Variables (Mutable via SET_PARAMS)
 let currentTheta = 0.5;
-let currentEpsilon = 1e-3;
-let currentDt = 0.01;
+let currentEpsilon = SCENARIO_DEFAULTS.RANDOM.epsilon;
+let currentDt = SCENARIO_DEFAULTS.RANDOM.dt;
 let currentIntegrator = 'VERLET';
 
 // Research Features
@@ -361,6 +361,10 @@ function handleMessage(e: MessageEvent) {
             const reqScenario = payload.scenario || 'RANDOM';
             const reqSeed = payload.seed !== undefined ? payload.seed : currentSeed;
             currentSeed = reqSeed;
+
+            const defaults = getScenarioDefaults(reqScenario);
+            currentDt = payload.dt !== undefined ? payload.dt : defaults.dt;
+            currentEpsilon = payload.epsilon !== undefined ? payload.epsilon : defaults.epsilon;
 
             const gen = generateDeterministicBodies(BODY_COUNT, currentSeed, reqScenario);
             masses = gen.masses;

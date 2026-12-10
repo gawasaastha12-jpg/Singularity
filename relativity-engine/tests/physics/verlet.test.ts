@@ -3,6 +3,7 @@ import { rk4 } from '../../packages/physics/src/integrators/rk4';
 import { velocityVerlet } from '../../packages/physics/src/integrators/verlet';
 import { createGravityDerivative } from '../../packages/physics/src/forces/gravity';
 import { totalEnergy } from '../../packages/physics/src/energy/totalEnergy';
+import { G } from '../../packages/physics/src/constants/physicalConstants';
 
 test('verlet conserves energy better long-term than rk4', () => {
 
@@ -12,14 +13,14 @@ test('verlet conserves energy better long-term than rk4', () => {
     const derivative = createGravityDerivative(masses, epsilon);
 
     const radius = 100;
-    const velocity = Math.sqrt((6.67430e-11 * masses[0]) / radius);
+    const velocity = Math.sqrt((G * masses[0]) / radius);
 
     const initialState = [
         0, 0, 0, 0,
         radius, 0, 0, velocity
     ];
 
-    const dt = 10000;
+    const dt = 0.08;
     const steps = 20000;
 
     let stateRK4 = [...initialState];

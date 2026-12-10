@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { rk4 } from '../../packages/physics/src/integrators/rk4';
 import { createGravityDerivative } from '../../packages/physics/src/forces/gravity';
 import { totalEnergy } from '../../packages/physics/src/energy/totalEnergy';
+import { G } from '../../packages/physics/src/constants/physicalConstants';
 import type { StateVector } from '../../packages/physics/src/types/state';
 
 test('total energy remains approximately conserved', () => {
@@ -12,7 +13,7 @@ test('total energy remains approximately conserved', () => {
     const derivative = createGravityDerivative(masses, epsilon);
 
     const radius = 100;
-    const velocity = Math.sqrt((6.67430e-11 * masses[0]) / radius);
+    const velocity = Math.sqrt((G * masses[0]) / radius);
 
     let state: StateVector = new Float64Array([
         0, 0, 0, 0,
@@ -22,7 +23,7 @@ test('total energy remains approximately conserved', () => {
     const initialEnergy = totalEnergy(state, masses, epsilon);
 
     let t = 0;
-    const dt = 1;
+    const dt = 0.005;
 
     for (let i = 0; i < 5000; i++) {
         state = rk4(state, dt, derivative);
@@ -56,15 +57,18 @@ test('total momentum is conserved', () => {
 
     const derivative = createGravityDerivative(masses, epsilon);
 
+    const radius = 100;
+    const vy = Math.sqrt((G * masses[0]) / radius) * 0.8;
+
     let state: StateVector = new Float64Array([
         0, 0, 0, 0,
-        100, 0, 0, 10
+        radius, 0, 0, vy
     ]);
 
     const initialMomentum = totalMomentum(state, masses);
 
     let t = 0;
-    const dt = 1;
+    const dt = 0.005;
 
     for (let i = 0; i < 2000; i++) {
         state = rk4(state, dt, derivative);

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { SCENARIO_DEFAULTS, getScenarioDefaults } from '../../../physics/src/benchmark/benchmark';
 
 export type SimulationMode = 'RESEARCH' | 'COSMOS';
 
@@ -70,8 +71,8 @@ export const useSimulationStore = create<SimulationState>((set) => ({
     isPlaying: true, // Auto-play on mount
 
     theta: 0.5,
-    epsilon: 0.001,
-    dt: 0.01,
+    epsilon: SCENARIO_DEFAULTS.RANDOM.epsilon,
+    dt: SCENARIO_DEFAULTS.RANDOM.dt,
     integrator: 'VERLET',
     scenario: 'RANDOM',
     octreeDebug: false,
@@ -88,8 +89,8 @@ export const useSimulationStore = create<SimulationState>((set) => ({
         lyapunovEstimate: 0,
         currentStep: 0,
         theta: 0.5,
-        epsilon: 0.001,
-        dt: 0.01,
+        epsilon: SCENARIO_DEFAULTS.RANDOM.epsilon,
+        dt: SCENARIO_DEFAULTS.RANDOM.dt,
         integrator: 'VERLET',
         isConservative: true,
         seed: 42,
@@ -119,7 +120,15 @@ export const useSimulationStore = create<SimulationState>((set) => ({
     setEpsilon: (epsilon) => set({ epsilon }),
     setDt: (dt) => set({ dt }),
     setIntegrator: (integrator) => set({ integrator }),
-    setScenario: (scenario) => set({ scenario }),
+    setScenario: (scenario) => {
+        const defaults = getScenarioDefaults(scenario);
+        set({
+            scenario,
+            dt: defaults.dt,
+            epsilon: defaults.epsilon,
+            isInstabilityMode: false,
+        });
+    },
     setOctreeDebug: (octreeDebug) => set({ octreeDebug }),
     setComPosition: (comPosition) => set({ comPosition }),
 

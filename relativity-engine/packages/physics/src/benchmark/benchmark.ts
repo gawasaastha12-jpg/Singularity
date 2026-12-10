@@ -19,6 +19,28 @@ export interface State {
 
 export type ScenarioType = 'RANDOM' | 'BINARY' | 'SOLAR' | 'THREE_BODY' | 'COLD_COLLAPSE' | 'COLLISION_SPHERE';
 
+export interface ScenarioDefaults {
+    dynamicalTime: number;
+    dt: number;
+    epsilon: number;
+}
+
+export const SCENARIO_DEFAULTS: Record<ScenarioType, ScenarioDefaults> = {
+    RANDOM: { dynamicalTime: 1000, dt: 0.25, epsilon: 25 },
+    BINARY: { dynamicalTime: 25, dt: 0.02, epsilon: 10 },
+    SOLAR: { dynamicalTime: 3.2, dt: 0.02, epsilon: 5 },
+    THREE_BODY: { dynamicalTime: 9.4, dt: 0.02, epsilon: 5 },
+    COLD_COLLAPSE: { dynamicalTime: 35, dt: 0.02, epsilon: 10 },
+    COLLISION_SPHERE: { dynamicalTime: 1.0, dt: 0.005, epsilon: 5 },
+};
+
+export function getScenarioDefaults(scenario: string): ScenarioDefaults {
+    if (scenario in SCENARIO_DEFAULTS) {
+        return SCENARIO_DEFAULTS[scenario as ScenarioType];
+    }
+    return SCENARIO_DEFAULTS.RANDOM;
+}
+
 export function generateDeterministicBodies(n: number, seed: number, scenario: ScenarioType = 'RANDOM'): State {
     rng.setSeed(seed);
     const masses: number[] = new Array(n);

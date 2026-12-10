@@ -7,3 +7,5 @@ export * from "./evolution/step";
 export * from "./forces/gravity";
 export * from "./energy/totalEnergy";
 export * from "./integrators/verlet";
+export { SCENARIO_DEFAULTS, getScenarioDefaults } from "./benchmark/benchmark";
+export type { ScenarioType, ScenarioDefaults } from "./benchmark/benchmark";

@@ -1,4 +1,5 @@
 import { useSimulationStore } from '../store/useSimulationStore';
+import { getScenarioDefaults } from '../../../physics/src/benchmark/benchmark';
 
 export function ControlDock() {
     const {
@@ -64,10 +65,10 @@ export function ControlDock() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label style={{ fontSize: '10px', color: '#aaa' }}>EPSILON (SOFT)</label>
+                <label style={{ fontSize: '10px', color: '#aaa' }}>EPSILON ({epsilon.toFixed(1)})</label>
                 <input
                     type="range"
-                    min="0.001" max="0.1" step="0.001"
+                    min="0.1" max="50" step="0.1"
                     value={epsilon}
                     onChange={e => setEpsilon(parseFloat(e.target.value))}
                     style={{ cursor: 'pointer', width: '80px' }}
@@ -135,8 +136,9 @@ export function ControlDock() {
                         type="checkbox"
                         checked={isInstabilityMode}
                         onChange={e => {
+                            const defaults = getScenarioDefaults(scenario);
                             setInstabilityMode(e.target.checked);
-                            if (e.target.checked) setDt(0.1); else setDt(0.01);
+                            if (e.target.checked) setDt(defaults.dt * 10); else setDt(defaults.dt);
                         }}
                     />
                 </div>
