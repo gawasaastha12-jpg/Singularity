@@ -31,26 +31,44 @@ export function traverseForBody(
         const nodeIdx = stack[--top];
         audit_totalNodesVisited++;
 
+        const isLeaf = tree.bodyIndex[nodeIdx] !== -1;
+
+        if (isLeaf) {
+            const states = tree.bodiesState;
+            const masses = tree.bodiesMasses;
+            let b = tree.bodyIndex[nodeIdx];
+
+            while (b !== -1) {
+                if (b !== i && states !== null && masses !== null) {
+                    audit_exactInteractions++;
+                    const bix = b * 4;
+                    const bdx = states[bix] - bx;
+                    const bdy = states[bix + 1] - by;
+                    const bdz = 0 - bz;
+                    const bDistSq = bdx * bdx + bdy * bdy + bdz * bdz + eps2;
+                    if (bDistSq > 0) {
+                        const bInvDist = 1 / Math.sqrt(bDistSq);
+                        const bInvDist3 = bInvDist * bInvDist * bInvDist;
+                        const forceStr = G * masses[b] * bInvDist3;
+                        ax += forceStr * bdx;
+                        ay += forceStr * bdy;
+                    }
+                }
+                b = tree.bodyNext[b];
+            }
+            continue;
+        }
+
         const dx = tree.comX[nodeIdx] - bx;
         const dy = tree.comY[nodeIdx] - by;
         const dz = tree.comZ[nodeIdx] - bz;
 
         const distSq = dx * dx + dy * dy + dz * dz + eps2;
         const distance = Math.sqrt(distSq);
-
-        const isLeaf = tree.bodyIndex[nodeIdx] !== -1;
         const nodeHalfSize = tree.halfSize[nodeIdx];
 
-        if (isLeaf || ((nodeHalfSize / distance) < theta)) {
-            if (isLeaf && tree.bodyIndex[nodeIdx] === i) {
-                continue;
-            }
-
-            if (isLeaf) {
-                audit_exactInteractions++;
-            } else {
-                audit_approximationsPerformed++;
-            }
+        if ((nodeHalfSize / distance) < theta) {
+            audit_approximationsPerformed++;
 
             const m = tree.mass[nodeIdx];
             const invDist = 1 / distance;

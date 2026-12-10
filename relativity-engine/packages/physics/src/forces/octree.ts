@@ -1,28 +1,41 @@
 import type { StateVector } from '../types/state';
 
 // Preallocated Flat-Array Octree
+export const MAX_OCTREE_DEPTH = 32;
+
 export class Octree {
-    public readonly maxNodes: number;
+    public maxNodes: number;
     public nodeCount: number;
+    public readonly maxDepth: number;
 
-    public readonly centerX: Float64Array;
-    public readonly centerY: Float64Array;
-    public readonly centerZ: Float64Array;
-    public readonly halfSize: Float64Array;
+    public centerX: Float64Array;
+    public centerY: Float64Array;
+    public centerZ: Float64Array;
+    public halfSize: Float64Array;
 
-    public readonly mass: Float64Array;
-    public readonly comX: Float64Array;
-    public readonly comY: Float64Array;
-    public readonly comZ: Float64Array;
+    public mass: Float64Array;
+    public comX: Float64Array;
+    public comY: Float64Array;
+    public comZ: Float64Array;
 
     // child[nodeIndex * 8 + octant]
-    public readonly child: Int32Array;
-    // bodyIndex[nodeIndex] holds the inserted body id if leaf, or -1 if internal
-    public readonly bodyIndex: Int32Array;
+    public child: Int32Array;
+    // bodyIndex[nodeIndex] holds the first body id if leaf, or -1 if internal/empty
+    public bodyIndex: Int32Array;
+    // leafTail[nodeIndex] holds the last body id in a leaf's linked list
+    public leafTail: Int32Array;
+    // bodyNext[bodyId] chains bodies sharing a leaf at maxDepth, terminated by -1
+    public bodyNext: Int32Array;
 
-    constructor(maxBodies: number) {
-        // Safe upper bound for octree node count
+    public bodiesState: StateVector | null = null;
+    public bodiesMasses: number[] | null = null;
+
+    private comStack: Int32Array;
+
+    constructor(maxBodies: number, maxDepth: number = MAX_OCTREE_DEPTH) {
+        // Safe upper bound for octree node count in typical distributions; grows on demand
         this.maxNodes = Math.max(8 * maxBodies, 1024);
+        this.maxDepth = maxDepth;
 
         this.centerX = new Float64Array(this.maxNodes);
         this.centerY = new Float64Array(this.maxNodes);
@@ -36,6 +49,9 @@ export class Octree {
 
         this.child = new Int32Array(this.maxNodes * 8);
         this.bodyIndex = new Int32Array(this.maxNodes);
+        this.leafTail = new Int32Array(this.maxNodes);
+        this.bodyNext = new Int32Array(Math.max(maxBodies, 1));
+        this.comStack = new Int32Array(this.maxNodes * 2);
 
         this.nodeCount = 0;
     }
@@ -43,24 +59,18 @@ export class Octree {
     public build(state: StateVector, masses: number[]): void {
         this.nodeCount = 0;
         const bodyCount = masses.length;
+        this.bodiesState = state;
+        this.bodiesMasses = masses;
         if (bodyCount === 0) return;
+
+        if (bodyCount > this.bodyNext.length) {
+            this.bodyNext = new Int32Array(bodyCount);
+        }
+        this.bodyNext.fill(-1, 0, bodyCount);
 
         // 1) Find bounds
         let minX = state[0], maxX = state[0];
         let minY = state[1], maxY = state[1];
-        // Note: z is implicitly 0 if 2D, but we must be fully 3D compatible.
-        // Assuming flat state is [x, y, vx, vy] for 2D, but prompt has Z in COM.
-        // Engine so far uses `jx = j*4; jy = jx+1;` for forces. Wait, the force code earlier didn't use Z.
-        // The previous baseline gravity.ts: dx = state[jx]-xi, dy = state[jy]-yi.
-        // In the prompt: 0: (-x, -y, -z) ... 7: (+x, +y, +z). So we MUST assume full 3D coordinates, OR if the engine is purely 2D, we just keep z = 0.
-        // The prompt says: const bz = ... so it might be 3D. The benchmark generator sets z=0 implicitly?
-        // Wait, generateDeterministicBodies in benchmark.ts sets ix..ix+3. No Z!
-        // But prompt explicitly requires 0-7 octant 3D splitting structure.
-        // Let's implement full 3D, if z is missing from state, it's 0.
-        // If state is [x, y, vx, vy], there are no Z coordinates in the standard 4-vector state.
-        // Let's read Z as 0 if array doesn't have it, but for n-body we might need to assume 3D geometry.
-        // Wait, state.length === bodyCount * 4. So Z is never set!
-        // Let's just treat Z as 0.
         let minZ = 0, maxZ = 0;
 
         for (let i = 1; i < bodyCount; i++) {
@@ -95,9 +105,37 @@ export class Octree {
         this.computeCOM(state, masses);
     }
 
+    private growNodes(): void {
+        const nextMax = this.maxNodes * 2;
+        const growF64 = (src: Float64Array) => {
+            const dst = new Float64Array(nextMax);
+            dst.set(src);
+            return dst;
+        };
+        const growI32 = (src: Int32Array, scale: number = 1) => {
+            const dst = new Int32Array(nextMax * scale);
+            dst.set(src);
+            return dst;
+        };
+
+        this.centerX = growF64(this.centerX);
+        this.centerY = growF64(this.centerY);
+        this.centerZ = growF64(this.centerZ);
+        this.halfSize = growF64(this.halfSize);
+        this.mass = growF64(this.mass);
+        this.comX = growF64(this.comX);
+        this.comY = growF64(this.comY);
+        this.comZ = growF64(this.comZ);
+        this.child = growI32(this.child, 8);
+        this.bodyIndex = growI32(this.bodyIndex);
+        this.leafTail = growI32(this.leafTail);
+        this.comStack = growI32(this.comStack, 2);
+        this.maxNodes = nextMax;
+    }
+
     private allocNode(cx: number, cy: number, cz: number, hs: number): number {
         if (this.nodeCount >= this.maxNodes) {
-            throw new Error('Octree max nodes exceeded. Increase preallocated capacity.');
+            this.growNodes();
         }
 
         const idx = this.nodeCount++;
@@ -111,6 +149,7 @@ export class Octree {
         this.comY[idx] = 0;
         this.comZ[idx] = 0;
         this.bodyIndex[idx] = -1;
+        this.leafTail[idx] = -1;
 
         const cBase = idx * 8;
         for (let i = 0; i < 8; i++) {
@@ -135,6 +174,7 @@ export class Octree {
         const bz = 0; // State is 2D in this engine (x, y, vx, vy)
 
         let currNode = 0;
+        let depth = 0;
 
         // Iterative descent
         while (true) {
@@ -154,6 +194,8 @@ export class Octree {
                 if (!isInternal) {
                     // Empty leaf, place body here
                     this.bodyIndex[currNode] = bodyId;
+                    this.leafTail[currNode] = bodyId;
+                    this.bodyNext[bodyId] = -1;
                     return;
                 } else {
                     // Internal node, descend
@@ -167,21 +209,31 @@ export class Octree {
                         this.child[cBase + octant] = this.allocNode(ncx, ncy, ncz, hs);
                     }
                     currNode = this.child[cBase + octant];
+                    depth++;
                 }
             } else {
-                // Occupied leaf node - must split and redistribute the existing body and the new body
+                const hs = this.halfSize[currNode] * 0.5;
+                if (depth >= this.maxDepth || hs === 0) {
+                    // Maximum depth or zero-width cell: append body to shared leaf
+                    const tail = this.leafTail[currNode];
+                    this.bodyNext[tail] = bodyId;
+                    this.leafTail[currNode] = bodyId;
+                    this.bodyNext[bodyId] = -1;
+                    return;
+                }
+
+                // Occupied single-body leaf node - split and push existing body down
                 const exBody = occupyingBody;
                 this.bodyIndex[currNode] = -1; // Node becomes internal
+                this.leafTail[currNode] = -1;
 
                 const exX = state[exBody * 4];
                 const exY = state[exBody * 4 + 1];
                 const exZ = 0;
 
-                // Push existing body down
                 const exOctant = this.getOctant(currNode, exX, exY, exZ);
                 const cBase = currNode * 8;
 
-                const hs = this.halfSize[currNode] * 0.5;
                 const eNcX = this.centerX[currNode] + (exOctant & 1 ? hs : -hs);
                 const eNcY = this.centerY[currNode] + (exOctant & 2 ? hs : -hs);
                 const eNcZ = this.centerZ[currNode] + (exOctant & 4 ? hs : -hs);
@@ -189,17 +241,20 @@ export class Octree {
                 const newExNode = this.allocNode(eNcX, eNcY, eNcZ, hs);
                 this.child[cBase + exOctant] = newExNode;
                 this.bodyIndex[newExNode] = exBody;
+                this.leafTail[newExNode] = exBody;
+                this.bodyNext[exBody] = -1;
 
-                // Now attempt to place the new body. We continue the loop so it re-evaluates the split node
+                // Re-evaluate the newly internal node for the new body
             }
         }
     }
 
     private computeCOM(state: StateVector, masses: number[]): void {
-        // Evaluate COM using an explicit stack for strict post-order traversal without recursion
-        // A flat Int32Array stack is 100% adequate. Depth is bounded by precision (e.g. 100 is far more than enough)
-
-        const stack = new Int32Array(this.nodeCount * 2);
+        const needed = this.nodeCount * 2;
+        if (this.comStack.length < needed) {
+            this.comStack = new Int32Array(needed);
+        }
+        const stack = this.comStack;
         let top = 0;
 
         // Push root initialized with phase 0 (visiting)
@@ -228,13 +283,26 @@ export class Octree {
                 const bodyId = this.bodyIndex[n];
 
                 if (bodyId !== -1) {
-                    // Leaf node
-                    const m = masses[bodyId];
-                    const ix = bodyId * 4;
-                    this.mass[n] = m;
-                    this.comX[n] = state[ix];
-                    this.comY[n] = state[ix + 1];
-                    this.comZ[n] = 0;
+                    // Leaf node (may contain multiple bodies at maxDepth)
+                    let tm = 0;
+                    let tx = 0;
+                    let ty = 0;
+                    let b = bodyId;
+                    while (b !== -1) {
+                        const m = masses[b];
+                        const ix = b * 4;
+                        tm += m;
+                        tx += state[ix] * m;
+                        ty += state[ix + 1] * m;
+                        b = this.bodyNext[b];
+                    }
+
+                    this.mass[n] = tm;
+                    if (tm > 0) {
+                        this.comX[n] = tx / tm;
+                        this.comY[n] = ty / tm;
+                        this.comZ[n] = 0;
+                    }
                 } else {
                     // Internal node, sum from children
                     let tm = 0;
