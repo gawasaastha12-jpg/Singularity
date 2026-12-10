@@ -66,8 +66,13 @@ export function traverseForBody(
         const distSq = dx * dx + dy * dy + dz * dz + eps2;
         const distance = Math.sqrt(distSq);
         const nodeHalfSize = tree.halfSize[nodeIdx];
+        const boundHalfSize = nodeHalfSize * (1 + 1e-12);
+        const containsTarget =
+            Math.abs(bx - tree.centerX[nodeIdx]) <= boundHalfSize &&
+            Math.abs(by - tree.centerY[nodeIdx]) <= boundHalfSize &&
+            Math.abs(bz - tree.centerZ[nodeIdx]) <= boundHalfSize;
 
-        if ((nodeHalfSize / distance) < theta) {
+        if (!containsTarget && ((2 * nodeHalfSize) / distance) < theta) {
             audit_approximationsPerformed++;
 
             const m = tree.mass[nodeIdx];
